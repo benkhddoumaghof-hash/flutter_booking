@@ -1,0 +1,46 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function role() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+    function isAdmin() { return signedIn() && role() == 'admin'; }
+    function isManager() { return signedIn() && (role() == 'manager' || role() == 'admin'); }
+
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.auth.uid == uid
+                    && request.resource.data.role == 'user';
+      allow update: if (request.auth.uid == uid
+                        && request.resource.data.role == resource.data.role)
+                    || isAdmin();
+    }
+
+    match /resources/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+
+      match /slots/{slot} {
+        allow read: if signedIn();
+        allow create, delete: if signedIn();
+        allow update: if false;
+      }
+    }
+
+    match /reservations/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if signedIn()
+                    && (resource.data.userId == request.auth.uid || isManager());
+      allow delete: if isAdmin();
+    }
+
+    match /notifications/{id} {
+      allow read: if signedIn() && resource.data.userId == request.auth.uid;
+      allow create: if signedIn();
+      allow update: if signedIn() && resource.data.userId == request.auth.uid;
+    }
+  }
+}
